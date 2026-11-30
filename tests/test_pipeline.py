@@ -138,8 +138,8 @@ class TestDatasetPipeline(unittest.TestCase):
         gen_only = build_sft_records(splits["train"], task_mode="generation_only")
         und_only = build_sft_records(splits["train"], task_mode="understanding_only")
         self.assertEqual(len(gen_only), len(splits["train"]))
-        self.assertEqual(len(und_only), 2 * len(splits["train"]))
-        self.assertEqual(len(joint), 3 * len(splits["train"]))
+        self.assertEqual(len(und_only), len(splits["train"]))
+        self.assertEqual(len(joint), 2 * len(splits["train"]))
 
         all_cats = sorted({s.category for s in deduped})
         bench = build_benchmark_records(splits, all_categories=all_cats)

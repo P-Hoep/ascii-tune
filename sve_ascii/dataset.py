@@ -457,11 +457,21 @@ def load_asciitune_dataset(
 
 
 def deduplicate_samples(samples: Iterable[AsciiSample]) -> List[AsciiSample]:
-    """Deduplicate ASCII samples by normalized art hash, keeping the richer description."""
+    """Deduplicate ASCII samples by normalized art hash.
+
+    Prefers signature-cleaned `ASCIIEval` entries first, then richer descriptions.
+    """
     seen: Dict[str, AsciiSample] = {}
     for s in samples:
         key = _dedup_key(s.ascii_art)
-        if key not in seen or len(s.description) > len(seen[key].description):
+        if key not in seen:
+            seen[key] = s
+            continue
+        prev = seen[key]
+        # Prefer ASCIIEval (artist signatures already stripped) over raw crawls
+        if s.source == "ASCIIEval" and prev.source != "ASCIIEval":
+            seen[key] = s
+        elif prev.source != "ASCIIEval" and len(s.description) > len(prev.description):
             seen[key] = s
     return list(seen.values())
 
@@ -563,6 +573,7 @@ def build_sft_records(
     samples: Sequence[AsciiSample],
     task_mode: str = "joint",
     include_select_in_train: bool = True,
+    balance_understanding: bool = True,
     num_select_options: int = 4,
     seed: int = 42,
 ) -> List[Dict[str, Any]]:
@@ -572,6 +583,9 @@ def build_sft_records(
         samples: Training AsciiSample instances.
         task_mode: One of "joint", "generation_only", "understanding_only" (for Table 4 ablation).
         include_select_in_train: Whether to include Category Selection alongside Direct Understanding.
+        balance_understanding: When True (default), emits 1 Understanding record per sample
+            (50/50 split between Direct & Category Selection) to maintain the paper's 1:1
+            Generation:Understanding ratio instead of diluting Generation to 1:2.
         num_select_options: Number of multiple-choice options for Category Selection.
         seed: Random seed for prompt template & distractor sampling.
     """
@@ -582,7 +596,7 @@ def build_sft_records(
     all_categories = sorted({s.category for s in samples})
     records: List[Dict[str, Any]] = []
 
-    for s in samples:
+    for idx, s in enumerate(samples):
         # 1. Generation (Text -> ASCII)
         if task_mode in {"joint", "generation_only"}:
             tmpl = rng.choice(_GEN_PROMPT_TEMPLATES)
@@ -600,21 +614,29 @@ def build_sft_records(
 
         # 2. Understanding (ASCII -> Text / Category)
         if task_mode in {"joint", "understanding_only"}:
-            # 2a. Direct Understanding
-            records.append(
-                {
-                    "id": f"{s.id}_und_direct",
-                    "task": "understanding_direct",
-                    "category": s.category,
-                    "messages": format_understanding_direct_messages(
-                        s.ascii_art,
-                        f"An ASCII art drawing of {s.description}.",
-                    ),
-                }
-            )
+            can_select = include_select_in_train and len(all_categories) >= num_select_options
+            emit_direct = True
+            emit_select = can_select
 
-            # 2b. Category Selection (addresses paper's low Task II accuracy)
-            if include_select_in_train and len(all_categories) >= num_select_options:
+            if balance_understanding and can_select:
+                # 1:1 Gen:Und ratio — alternate Direct and Category Selection 50/50
+                emit_direct = (idx % 2 == 0)
+                emit_select = not emit_direct
+
+            if emit_direct:
+                records.append(
+                    {
+                        "id": f"{s.id}_und_direct",
+                        "task": "understanding_direct",
+                        "category": s.category,
+                        "messages": format_understanding_direct_messages(
+                            s.ascii_art,
+                            f"An ASCII art drawing of {s.description}.",
+                        ),
+                    }
+                )
+
+            if emit_select:
                 options = _sample_distractors(
                     s.category, all_categories, num_options=num_select_options, rng=rng
                 )
