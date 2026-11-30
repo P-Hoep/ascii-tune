@@ -44,21 +44,33 @@ class StyleRules:
 
 
 class MultimodalClient:
-    """Thin abstraction over Gemini and OpenAI-compatible multimodal APIs."""
+    """Thin abstraction over DeepSeek Flash, Gemini, and OpenAI-compatible multimodal APIs."""
 
     def __init__(
         self,
-        provider: str = "gemini",
-        model: str = "gemini-2.5-flash",
+        provider: str = "deepseek",
+        model: str = "deepseek-flash",
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         temperature: float = 0.7,
+        enable_thinking: bool = False,
     ) -> None:
         self.provider = provider.lower()
         self.model = model
         self.temperature = temperature
+        self.enable_thinking = enable_thinking
 
-        if self.provider == "gemini":
+        if self.provider == "deepseek":
+            from openai import OpenAI
+
+            key = api_key or os.environ.get("DEEPSEEK_API_KEY")
+            if not key:
+                raise ValueError("Set DEEPSEEK_API_KEY or pass api_key for DeepSeek provider.")
+            self._client = OpenAI(
+                api_key=key,
+                base_url=base_url or "https://api.deepseek.com",
+            )
+        elif self.provider == "gemini":
             from google import genai
 
             key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -73,7 +85,9 @@ class MultimodalClient:
                 raise ValueError("Set OPENAI_API_KEY or pass api_key for OpenAI provider.")
             self._client = OpenAI(api_key=key, base_url=base_url)
         else:
-            raise ValueError(f"Unsupported provider: {provider}. Use 'gemini' or 'openai'.")
+            raise ValueError(
+                f"Unsupported provider: {provider}. Use 'deepseek', 'gemini', or 'openai'."
+            )
 
     def generate_json(
         self,
@@ -118,24 +132,34 @@ class MultimodalClient:
             )
             return response.text or ""
 
-        # OpenAI-compatible multimodal chat completion
+        # DeepSeek Flash & OpenAI-compatible multimodal chat completion
         import base64
 
-        user_content: List[Dict[str, Any]] = [{"type": "text", "text": prompt}]
-        for img in images:
-            b64 = base64.b64encode(image_to_png_bytes(img)).decode("utf-8")
-            user_content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/png;base64,{b64}"},
-                }
-            )
-        resp = self._client.chat.completions.create(
-            model=self.model,
-            messages=[{"role": "user", "content": user_content}],
-            temperature=self.temperature,
-            response_format={"type": "json_object"},
-        )
+        if images:
+            user_content: Any = [{"type": "text", "text": prompt}]
+            for img in images:
+                b64 = base64.b64encode(image_to_png_bytes(img)).decode("utf-8")
+                user_content.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{b64}"},
+                    }
+                )
+        else:
+            user_content = prompt
+
+        req_kwargs: Dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": user_content}],
+            "temperature": self.temperature,
+            "response_format": {"type": "json_object"},
+        }
+        if self.provider == "deepseek":
+            req_kwargs["extra_body"] = {
+                "thinking": {"type": "enabled" if self.enable_thinking else "disabled"}
+            }
+
+        resp = self._client.chat.completions.create(**req_kwargs)
         return resp.choices[0].message.content or ""
 
 

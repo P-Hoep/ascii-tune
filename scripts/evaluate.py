@@ -50,8 +50,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--output-dir", type=str, default="eval_results")
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--max-samples", type=int, default=None, help="Limit samples per subset for quick runs.")
-    p.add_argument("--judge-provider", type=str, default=None, choices=["gemini", "openai"])
-    p.add_argument("--judge-model", type=str, default="gemini-2.5-flash")
+    p.add_argument("--judge-provider", type=str, default=None, choices=["deepseek", "gemini", "openai"])
+    p.add_argument("--judge-model", type=str, default="deepseek-flash")
     p.add_argument("--judge-base-url", type=str, default=None)
     return p.parse_args()
 
