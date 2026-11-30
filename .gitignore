@@ -221,3 +221,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local downloaded model weights
+models/**/*.safetensors
+models/**/*.bin
+models/**/*.pt
+models/**/*.pth
+models/**/*.gguf
+models/**/tokenizer.json
+models/**/vocab.json
+models/**/merges.txt
+models/**/config.json
+models/**/generation_config.json
+models/**/tokenizer_config.json
+models/**/chat_template.jinja
+models/**/adapter_*.json
