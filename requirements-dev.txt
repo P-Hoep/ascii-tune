@@ -1,0 +1,12 @@
+# Development dependencies (runtime deps come from requirements.txt)
+-r requirements.txt
+
+# Testing
+pytest>=8.0.0
+
+# Linting / formatting
+ruff>=0.6.0
+
+# Notebooks (run notebooks/*.ipynb locally against this venv)
+ipykernel>=6.29.0
+jupyterlab>=4.2.0

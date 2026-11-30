@@ -1,0 +1,218 @@
+{
+  "total_unique_samples": 12006,
+  "train_art_samples": 9691,
+  "train_sft_records": 19382,
+  "task_mode": "joint",
+  "splits": {
+    "train": {
+      "count": 9691,
+      "unique_categories": 1646,
+      "avg_width": 31.4,
+      "avg_height": 11.4,
+      "median_area": 300,
+      "max_area": 1408,
+      "top_super_categories": [
+        [
+          "General",
+          6187
+        ],
+        [
+          "Animals & Natural",
+          588
+        ],
+        [
+          "Objects",
+          408
+        ],
+        [
+          "Animals",
+          383
+        ],
+        [
+          "Smileys & People",
+          276
+        ],
+        [
+          "Activity",
+          204
+        ],
+        [
+          "Travel & Places",
+          158
+        ],
+        [
+          "Sports and outdoors",
+          126
+        ]
+      ]
+    },
+    "eval_gen_recall": {
+      "count": 100,
+      "unique_categories": 89,
+      "avg_width": 31.8,
+      "avg_height": 11.4,
+      "median_area": 297.0,
+      "max_area": 1083,
+      "top_super_categories": [
+        [
+          "General",
+          67
+        ],
+        [
+          "Animals",
+          6
+        ],
+        [
+          "Smileys & People",
+          5
+        ],
+        [
+          "Animals & Natural",
+          4
+        ],
+        [
+          "Objects",
+          3
+        ],
+        [
+          "Plants",
+          2
+        ],
+        [
+          "Cartoons",
+          2
+        ],
+        [
+          "Sports and outdoors",
+          2
+        ]
+      ]
+    },
+    "eval_gen_generalization": {
+      "count": 100,
+      "unique_categories": 60,
+      "avg_width": 30.9,
+      "avg_height": 11.3,
+      "median_area": 276.5,
+      "max_area": 1008,
+      "top_super_categories": [
+        [
+          "General",
+          52
+        ],
+        [
+          "Animals & Natural",
+          13
+        ],
+        [
+          "Smileys & People",
+          6
+        ],
+        [
+          "Objects",
+          6
+        ],
+        [
+          "Animals",
+          5
+        ],
+        [
+          "Travel & Places",
+          3
+        ],
+        [
+          "Television",
+          3
+        ],
+        [
+          "Computers",
+          2
+        ]
+      ]
+    },
+    "eval_und_seen": {
+      "count": 100,
+      "unique_categories": 86,
+      "avg_width": 29.9,
+      "avg_height": 11.2,
+      "median_area": 272.5,
+      "max_area": 1127,
+      "top_super_categories": [
+        [
+          "General",
+          55
+        ],
+        [
+          "Objects",
+          12
+        ],
+        [
+          "Animals & Natural",
+          7
+        ],
+        [
+          "Mythology",
+          4
+        ],
+        [
+          "Computers",
+          4
+        ],
+        [
+          "Animals",
+          2
+        ],
+        [
+          "Miscellaneous",
+          2
+        ],
+        [
+          "Smileys & People",
+          2
+        ]
+      ]
+    },
+    "eval_und_unseen": {
+      "count": 100,
+      "unique_categories": 50,
+      "avg_width": 32.7,
+      "avg_height": 11.0,
+      "median_area": 286.5,
+      "max_area": 1080,
+      "top_super_categories": [
+        [
+          "General",
+          64
+        ],
+        [
+          "Activity",
+          5
+        ],
+        [
+          "Animals",
+          5
+        ],
+        [
+          "Smileys & People",
+          5
+        ],
+        [
+          "Animals & Natural",
+          5
+        ],
+        [
+          "Religion",
+          3
+        ],
+        [
+          "Travel & Places",
+          3
+        ],
+        [
+          "Television",
+          2
+        ]
+      ]
+    }
+  }
+}
