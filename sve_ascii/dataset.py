@@ -206,8 +206,10 @@ def _dedup_key(ascii_art: str) -> str:
 def load_apehex_asciiart(
     min_lines: int = 2,
     max_lines: int = 32,
+    min_width: int = 3,
     max_width: int = 72,
     max_chars: int = 1400,
+    min_non_space_chars: int = 6,
 ) -> List[AsciiSample]:
     """Load and clean the human-drawn `apehex/ascii-art` ('asciiart' config) from Hugging Face."""
     from datasets import load_dataset
@@ -221,8 +223,10 @@ def load_apehex_asciiart(
             art,
             min_lines=min_lines,
             max_lines=max_lines,
+            min_width=min_width,
             max_width=max_width,
             max_chars=max_chars,
+            min_non_space_chars=min_non_space_chars,
         ):
             continue
 
@@ -256,8 +260,10 @@ def load_asciibench_dataset(
     cache_path: Optional[str | Path] = None,
     min_lines: int = 2,
     max_lines: int = 32,
+    min_width: int = 3,
     max_width: int = 72,
     max_chars: int = 1400,
+    min_non_space_chars: int = 6,
 ) -> List[AsciiSample]:
     """Load and clean `KerryLuo/ASCIIBench` (`final_dataset.jsonl`, MIT license)."""
     raw_text: str
@@ -283,8 +289,10 @@ def load_asciibench_dataset(
             art,
             min_lines=min_lines,
             max_lines=max_lines,
+            min_width=min_width,
             max_width=max_width,
             max_chars=max_chars,
+            min_non_space_chars=min_non_space_chars,
         ):
             continue
 
