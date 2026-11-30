@@ -45,6 +45,9 @@ class TrainConfig:
     weight_decay: float = 0.01
     logging_steps: int = 20
     save_strategy: str = "epoch"
+    save_steps: int = 200
+    save_total_limit: int = 3
+    auto_resume: bool = True
     optim: str = "adamw_torch"
     freeze_vision_encoder: bool = True
     use_lora: bool = False
@@ -292,7 +295,8 @@ def train_sve_ascii(
         weight_decay=cfg.weight_decay,
         logging_steps=cfg.logging_steps,
         save_strategy=cfg.save_strategy,
-        save_total_limit=2,
+        save_steps=cfg.save_steps,
+        save_total_limit=cfg.save_total_limit,
         eval_strategy="epoch" if eval_ds is not None else "no",
         bf16=use_bf16,
         fp16=use_fp16,
@@ -310,7 +314,17 @@ def train_sve_ascii(
         data_collator=DynamicPadCollator(tokenizer.pad_token_id),
     )
 
-    trainer.train()
+    resume_ckpt = None
+    if cfg.auto_resume and Path(cfg.output_dir).exists():
+        ckpts = sorted(
+            Path(cfg.output_dir).glob("checkpoint-*"),
+            key=lambda p: int(p.name.split("-")[-1]) if p.name.split("-")[-1].isdigit() else -1,
+        )
+        if ckpts:
+            resume_ckpt = str(ckpts[-1])
+            print(f"Resuming training from checkpoint: {resume_ckpt}")
+
+    trainer.train(resume_from_checkpoint=resume_ckpt)
 
     final_dir = Path(cfg.output_dir) / "final"
     final_dir.mkdir(parents=True, exist_ok=True)
