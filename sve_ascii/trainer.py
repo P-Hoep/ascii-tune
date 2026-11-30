@@ -287,6 +287,8 @@ def generate_predictions(
     max_new_tokens: int = 512,
     temperature: float = 0.0,
     top_p: float = 0.9,
+    top_k: int = 20,
+    repetition_penalty: float = 1.0,
 ) -> List[Dict[str, Any]]:
     """Run batched inference on benchmark records with Qwen3 non-thinking mode."""
     model.eval()
@@ -307,6 +309,9 @@ def generate_predictions(
     if do_sample:
         gen_kwargs["temperature"] = temperature
         gen_kwargs["top_p"] = top_p
+        gen_kwargs["top_k"] = top_k
+    if repetition_penalty != 1.0:
+        gen_kwargs["repetition_penalty"] = repetition_penalty
 
     for start in tqdm(range(0, len(records), batch_size), desc="Generating"):
         batch = records[start : start + batch_size]
