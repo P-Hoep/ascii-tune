@@ -231,6 +231,15 @@ def evaluate_understanding_direct_offline(
 # ---------------------------------------------------------------------------
 
 
+def _tqdm(iterable, **kwargs):
+    try:
+        from tqdm.auto import tqdm
+
+        return tqdm(iterable, **kwargs)
+    except ImportError:
+        return iterable
+
+
 def evaluate_generation_vlm_judge(
     predictions: Sequence[Dict[str, Any]],
     judge_client: MultimodalClient,
@@ -240,7 +249,7 @@ def evaluate_generation_vlm_judge(
     items = list(predictions[:max_samples] if max_samples else predictions)
     per_sample: List[Dict[str, Any]] = []
 
-    for item in items:
+    for item in _tqdm(items, desc="VLM Judge (Gen)"):
         raw_pred = item.get("raw_output", item.get("prediction", ""))
         art, _ = extract_art(raw_pred)
         instruction = item["instruction"]
@@ -295,7 +304,7 @@ def evaluate_understanding_llm_judge(
     per_sample: List[Dict[str, Any]] = []
     correct = 0
 
-    for item in items:
+    for item in _tqdm(items, desc="LLM Judge (Und)"):
         raw_pred = strip_thinking(item.get("raw_output", item.get("prediction", "")))
         gt = item["ground_truth"]
         prompt = JUDGE_UND_PROMPT_TEMPLATE.format(

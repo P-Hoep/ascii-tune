@@ -203,6 +203,15 @@ def _dedup_key(ascii_art: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def _tqdm(iterable, **kwargs):
+    try:
+        from tqdm.auto import tqdm
+
+        return tqdm(iterable, **kwargs)
+    except ImportError:
+        return iterable
+
+
 def load_apehex_asciiart(
     min_lines: int = 2,
     max_lines: int = 32,
@@ -217,7 +226,7 @@ def load_apehex_asciiart(
     ds = load_dataset("apehex/ascii-art", "asciiart", split="train")
     samples: List[AsciiSample] = []
 
-    for idx, row in enumerate(ds):
+    for idx, row in enumerate(_tqdm(ds, desc="Filtering apehex/ascii-art")):
         art = clean_ascii_art(row.get("content", ""))
         if not is_valid_ascii_art(
             art,
@@ -276,8 +285,9 @@ def load_asciibench_dataset(
             Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
             Path(cache_path).write_text(raw_text, encoding="utf-8")
 
+    lines = raw_text.splitlines()
     samples: List[AsciiSample] = []
-    for idx, line in enumerate(raw_text.splitlines()):
+    for idx, line in enumerate(_tqdm(lines, desc="Filtering ASCIIBench")):
         line = line.strip()
         if not line:
             continue

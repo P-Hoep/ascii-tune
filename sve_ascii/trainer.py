@@ -87,7 +87,7 @@ class SveAsciiSFTDataset(Dataset):
         self.max_seq_len = max_seq_len
         self.samples: List[Dict[str, List[int]]] = []
 
-        for rec in records:
+        for rec in tqdm(records, desc="Tokenizing SFT"):
             messages = rec["messages"]
             if len(messages) < 2 or messages[-1]["role"] != "assistant":
                 continue
