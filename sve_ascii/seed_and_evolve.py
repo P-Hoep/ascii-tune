@@ -104,13 +104,17 @@ class MultimodalClient:
                         mime_type="image/png",
                     )
                 )
+            cfg_kwargs: Dict[str, Any] = {
+                "temperature": self.temperature,
+                "response_mime_type": "application/json",
+            }
+            if "2.5-flash" in self.model and hasattr(types, "ThinkingConfig"):
+                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+
             response = self._client.models.generate_content(
                 model=self.model,
                 contents=contents,
-                config=types.GenerateContentConfig(
-                    temperature=self.temperature,
-                    response_mime_type="application/json",
-                ),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             return response.text or ""
 
@@ -266,8 +270,11 @@ def run_seed_and_evolve_batch(
     target_seeds = list(seeds[:max_seeds] if max_seeds else seeds)
     all_results = list(existing)
 
+    from tqdm.auto import tqdm
+
     with out.open("a", encoding="utf-8") as f:
-        for idx, seed in enumerate(target_seeds):
+        pbar = tqdm(target_seeds, desc="Seed-and-Evolve")
+        for idx, seed in enumerate(pbar):
             if seed.id in processed_seed_ids:
                 continue
             # Pick up to 2 few-shot examples from the same super_category
@@ -289,5 +296,6 @@ def run_seed_and_evolve_batch(
                 f.write(json.dumps(asdict(v), ensure_ascii=False) + "\n")
                 all_results.append(v)
             f.flush()
+            pbar.set_postfix(evolved=len(all_results))
 
     return all_results
