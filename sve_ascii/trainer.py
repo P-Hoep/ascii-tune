@@ -93,25 +93,24 @@ class SveAsciiSFTDataset(Dataset):
                 continue
 
             prompt_msgs = messages[:-1]
+            assistant_content = messages[-1]["content"]
             prompt_text = _apply_chat_template_safe(
                 tokenizer, prompt_msgs, add_generation_prompt=True
             )
-            full_text = _apply_chat_template_safe(
-                tokenizer, messages, add_generation_prompt=False
-            )
+            eos = tokenizer.eos_token or ""
+            answer_text = f"{assistant_content}{eos}\n"
 
             prompt_ids = tokenizer(prompt_text, add_special_tokens=False)["input_ids"]
-            full_ids = tokenizer(full_text, add_special_tokens=False)["input_ids"]
+            answer_ids = tokenizer(answer_text, add_special_tokens=False)["input_ids"]
+            full_ids = prompt_ids + answer_ids
 
             if len(full_ids) > max_seq_len:
-                # Skip samples where the prompt alone exceeds context
                 if len(prompt_ids) >= max_seq_len - 4:
                     continue
                 full_ids = full_ids[:max_seq_len]
 
-            labels = [-100] * min(len(prompt_ids), len(full_ids)) + full_ids[
-                min(len(prompt_ids), len(full_ids)) :
-            ]
+            n_prompt = min(len(prompt_ids), len(full_ids))
+            labels = [-100] * n_prompt + full_ids[n_prompt:]
 
             self.samples.append(
                 {
