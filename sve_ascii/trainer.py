@@ -45,6 +45,8 @@ class TrainConfig:
     weight_decay: float = 0.01
     logging_steps: int = 20
     save_strategy: str = "epoch"
+    optim: str = "adamw_torch"
+    freeze_vision_encoder: bool = True
     use_lora: bool = False
     lora_r: int = 32
     lora_alpha: int = 64
@@ -149,6 +151,16 @@ class DynamicPadCollator:
         }
 
 
+def _freeze_vision_modules(model: PreTrainedModel) -> int:
+    """Freeze vision encoder parameters for text-only SFT on multimodal backbones (e.g. Qwen3.5)."""
+    frozen = 0
+    for name, param in model.named_parameters():
+        if any(tok in name.lower() for tok in ("visual", "vision_tower", "vision_model", "vision_encoder")):
+            param.requires_grad = False
+            frozen += param.numel()
+    return frozen
+
+
 def load_model_and_tokenizer(
     model_id_or_path: str = DEFAULT_MODEL_ID,
     use_lora: bool = False,
@@ -156,8 +168,9 @@ def load_model_and_tokenizer(
     lora_alpha: int = 64,
     lora_dropout: float = 0.05,
     for_inference: bool = False,
+    freeze_vision_encoder: bool = True,
 ) -> tuple[PreTrainedModel, PreTrainedTokenizerBase]:
-    """Load Qwen3-0.6B (or a fine-tuned checkpoint / LoRA adapter) with optimal dtype."""
+    """Load Qwen3 / Qwen3.5 (or a fine-tuned checkpoint / LoRA adapter) with optimal dtype."""
     tokenizer = AutoTokenizer.from_pretrained(model_id_or_path, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -171,12 +184,39 @@ def load_model_and_tokenizer(
         else (torch.float16 if torch.cuda.is_available() else torch.float32)
     )
 
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id_or_path,
-        torch_dtype=dtype,
-        device_map="auto" if torch.cuda.is_available() else None,
-        trust_remote_code=True,
-    )
+    load_kwargs: Dict[str, Any] = {
+        "torch_dtype": dtype,
+        "device_map": "auto" if torch.cuda.is_available() else None,
+        "trust_remote_code": True,
+    }
+
+    # Try AutoModelForCausalLM first; fall back to multimodal LM loaders for Qwen3.5 / Gemma4
+    model = None
+    try:
+        model = AutoModelForCausalLM.from_pretrained(model_id_or_path, **load_kwargs)
+    except ValueError:
+        import transformers
+
+        for cls_name in ("AutoModelForImageTextToText", "AutoModelForMultimodalLM"):
+            cls = getattr(transformers, cls_name, None)
+            if cls is not None:
+                try:
+                    model = cls.from_pretrained(model_id_or_path, **load_kwargs)
+                    break
+                except Exception:
+                    continue
+        if model is None:
+            raise
+
+    if freeze_vision_encoder and not for_inference:
+        n_frozen = _freeze_vision_modules(model)
+        if n_frozen > 0:
+            total = sum(p.numel() for p in model.parameters())
+            trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+            print(
+                f"Frozen vision encoder ({n_frozen/1e6:.1f}M params). "
+                f"Trainable language backbone: {trainable/1e6:.1f}M / {total/1e6:.1f}M params."
+            )
 
     if use_lora and not for_inference:
         from peft import LoraConfig, TaskType, get_peft_model
@@ -207,7 +247,7 @@ def train_sve_ascii(
     cfg: TrainConfig,
     eval_records: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Path:
-    """Run unified SVE-ASCII fine-tuning on Qwen3-0.6B and save the final model."""
+    """Run unified SVE-ASCII fine-tuning on Qwen3 / Qwen3.5 and save the final model."""
     model, tokenizer = load_model_and_tokenizer(
         model_id_or_path=cfg.model_id,
         use_lora=cfg.use_lora,
@@ -215,11 +255,13 @@ def train_sve_ascii(
         lora_alpha=cfg.lora_alpha,
         lora_dropout=cfg.lora_dropout,
         for_inference=False,
+        freeze_vision_encoder=cfg.freeze_vision_encoder,
     )
 
     if cfg.gradient_checkpointing:
         model.gradient_checkpointing_enable()
-        model.config.use_cache = False
+        if hasattr(model.config, "use_cache"):
+            model.config.use_cache = False
 
     train_ds = SveAsciiSFTDataset(train_records, tokenizer, max_seq_len=cfg.max_seq_len)
     eval_ds = (
@@ -254,7 +296,7 @@ def train_sve_ascii(
         eval_strategy="epoch" if eval_ds is not None else "no",
         bf16=use_bf16,
         fp16=use_fp16,
-        optim="adamw_torch",
+        optim=cfg.optim,
         report_to="none",
         seed=cfg.seed,
         dataloader_pin_memory=torch.cuda.is_available(),
