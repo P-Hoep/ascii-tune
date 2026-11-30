@@ -336,6 +336,126 @@ def load_asciibench_dataset(
     return samples
 
 
+def load_asciieval_dataset(
+    min_lines: int = 3,
+    max_lines: int = 24,
+    min_width: int = 6,
+    max_width: int = 64,
+    max_chars: int = 900,
+    min_non_space_chars: int = 12,
+    structure_only: bool = True,
+) -> List[AsciiSample]:
+    """Load `ASCIIEval/ASCIIEval` (3.53k signature-cleaned human ASCII art, 354 concepts)."""
+    from datasets import load_dataset
+
+    ds = load_dataset("ASCIIEval/ASCIIEval", split="test")
+    samples: List[AsciiSample] = []
+
+    for idx, row in enumerate(_tqdm(ds, desc="Filtering ASCIIEval")):
+        if structure_only and row.get("style") and row.get("style") != "structure":
+            continue
+        art = clean_ascii_art(row.get("ascii_art") or "")
+        if not is_valid_ascii_art(
+            art,
+            min_lines=min_lines,
+            max_lines=max_lines,
+            min_width=min_width,
+            max_width=max_width,
+            max_chars=max_chars,
+            min_non_space_chars=min_non_space_chars,
+        ):
+            continue
+
+        cat3 = _clean_label(str(row.get("category-3") or ""))
+        cat1 = _clean_label(str(row.get("category-1") or "General"))
+        if not cat3:
+            continue
+        category = _singularize_simple(cat3).title()
+        # Use `info` only if it's a real description (not a short artist initial like "jgs" or "ejm98")
+        raw_info = str(row.get("info") or "").strip()
+        caption = raw_info if len(raw_info) >= 8 and " " in raw_info else ""
+        desc = _build_description(caption, category, "")
+        w, h = compute_art_dimensions(art)
+
+        samples.append(
+            AsciiSample(
+                id=f"asciieval_{idx}",
+                ascii_art=art,
+                category=category,
+                super_category=cat1.title(),
+                description=desc,
+                width=w,
+                height=h,
+                source="ASCIIEval",
+            )
+        )
+    return samples
+
+
+def load_asciitune_dataset(
+    min_lines: int = 3,
+    max_lines: int = 24,
+    min_width: int = 6,
+    max_width: int = 64,
+    max_chars: int = 900,
+    min_non_space_chars: int = 12,
+) -> List[AsciiSample]:
+    """Load `ASCIIEval/ASCIITune` (`train.jsonl` directly via hf_hub_download to avoid cast error)."""
+    from huggingface_hub import hf_hub_download
+
+    local_path = hf_hub_download(
+        repo_id="ASCIIEval/ASCIITune",
+        filename="train.jsonl",
+        repo_type="dataset",
+    )
+    raw_lines = Path(local_path).read_text(encoding="utf-8").splitlines()
+    samples: List[AsciiSample] = []
+
+    for idx, line in enumerate(_tqdm(raw_lines, desc="Filtering ASCIITune")):
+        line = line.strip()
+        if not line:
+            continue
+        row = json.loads(line)
+        art = clean_ascii_art(row.get("ascii_art") or "")
+        if not is_valid_ascii_art(
+            art,
+            min_lines=min_lines,
+            max_lines=max_lines,
+            min_width=min_width,
+            max_width=max_width,
+            max_chars=max_chars,
+            min_non_space_chars=min_non_space_chars,
+        ):
+            continue
+
+        choices = row.get("choices") or []
+        labels = row.get("labels") or []
+        category = ""
+        if choices and labels and len(choices) == len(labels) and 1 in labels:
+            category = _clean_label(str(choices[labels.index(1)]))
+        if not category:
+            continue
+        category = _singularize_simple(category).title()
+        raw_info = str(row.get("info") or "").strip()
+        caption = raw_info if len(raw_info) >= 8 and " " in raw_info else ""
+        desc = _build_description(caption, category, "")
+        w, h = compute_art_dimensions(art)
+
+        samples.append(
+            AsciiSample(
+                id=f"asciitune_{idx}",
+                ascii_art=art,
+                category=category,
+                super_category="General",
+                description=desc,
+                width=w,
+                height=h,
+                source="ASCIITune",
+            )
+        )
+    return samples
+
+
 def deduplicate_samples(samples: Iterable[AsciiSample]) -> List[AsciiSample]:
     """Deduplicate ASCII samples by normalized art hash, keeping the richer description."""
     seen: Dict[str, AsciiSample] = {}
