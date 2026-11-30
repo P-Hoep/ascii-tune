@@ -232,6 +232,14 @@ def train_sve_ascii(
     use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     use_fp16 = torch.cuda.is_available() and not use_bf16
 
+    steps_per_epoch = max(
+        1,
+        len(train_ds)
+        // max(1, cfg.per_device_train_batch_size * cfg.gradient_accumulation_steps),
+    )
+    total_steps = max(1, int(steps_per_epoch * cfg.num_train_epochs))
+    warmup_steps = int(total_steps * cfg.warmup_ratio) if cfg.warmup_ratio > 0 else 0
+
     training_args = TrainingArguments(
         output_dir=cfg.output_dir,
         num_train_epochs=cfg.num_train_epochs,
@@ -239,7 +247,7 @@ def train_sve_ascii(
         gradient_accumulation_steps=cfg.gradient_accumulation_steps,
         learning_rate=cfg.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=cfg.warmup_ratio,
+        warmup_steps=warmup_steps,
         weight_decay=cfg.weight_decay,
         logging_steps=cfg.logging_steps,
         save_strategy=cfg.save_strategy,
