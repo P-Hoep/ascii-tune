@@ -167,12 +167,14 @@ def main() -> None:
     vram_gb = round(torch.cuda.get_device_properties(0).total_memory / 1e9, 1)
     if args.batch_size > 0:
         batch_size = args.batch_size
-    elif vram_gb >= 30:
-        batch_size = 64
-    elif vram_gb >= 20:
+    elif vram_gb >= 70:
         batch_size = 32
-    else:
+    elif vram_gb >= 44:
+        batch_size = 24
+    elif vram_gb >= 20:
         batch_size = 16
+    else:
+        batch_size = 8
 
     # Token-driven feature flags
     wandb_key = os.environ.get("WANDB_API_KEY", "").strip()
