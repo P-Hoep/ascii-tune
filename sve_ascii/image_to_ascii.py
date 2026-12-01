@@ -400,33 +400,80 @@ def image_to_color_ascii(
     max_height: int = 34,
     mode: str = "hybrid",
     crisp_palette: bool = True,
+    ink_threshold: float = 0.14,
 ) -> Tuple[str, List[List[Tuple[str, Tuple[int, int, int]]]]]:
-    """Convert an RGB image into vivid 24-bit Truecolor ANSI ASCII + structured (char, rgb) grid."""
+    """Convert an RGB image into vivid 24-bit Truecolor ANSI ASCII + structured (char, rgb) grid.
+
+    Guarantees exact 1:1 alignment between every character cell and its sampled RGB color.
+    """
     rgb_img = image.convert("RGB")
     rgb = np.asarray(rgb_img, dtype=np.float32) / 255.0
-    fg = _foreground_signal(rgb)
+    bg_rgb = _estimate_bg_rgb(rgb)
+    fg = _foreground_signal(rgb, bg_rgb=bg_rgb)
+
+    p99 = float(np.percentile(fg, 99.5))
+    if p99 > 0.1:
+        fg = np.clip(fg / p99, 0.0, 1.0)
+    fg = np.where(fg >= ink_threshold, fg, 0.0)
+    fg = np.power(fg, 0.90)
+
+    # Single shared crop for BOTH rgb and fg so rows/cols match 1:1!
     rgb_cropped, fg_cropped = _crop_to_foreground(rgb, fg, threshold=0.10)
+    src_h, src_w = fg_cropped.shape
+    cols = max(12, width)
+    rows = max(6, min(max_height, int(round(cols * (src_h / max(1, src_w)) * 0.48))))
 
-    cropped_pil = Image.fromarray((rgb_cropped * 255.0).astype(np.uint8), mode="RGB")
-    plain = image_to_ascii(
-        cropped_pil,
-        width=width,
-        max_height=max_height,
-        crisp_palette=crisp_palette,
-        mode=mode,
-    )
-    plain_lines = plain.split("\n")
-    rows = len(plain_lines)
-    cols = max((len(ln) for ln in plain_lines), default=1)
-    if rows == 0 or cols == 0:
-        return "", []
+    if mode in ("contour", "hybrid"):
+        chars, _, _, _ = _compute_cell_orientation_and_mask(
+            fg_cropped, cols=cols, rows=rows, contour_only=(mode == "contour")
+        )
+        raw_lines = ["".join(row).rstrip() for row in chars]
+    else:
+        cell_h, cell_w = 16, 8
+        resized = Image.fromarray((fg_cropped * 255.0).astype(np.uint8), mode="L").resize(
+            (cols * cell_w, rows * cell_h), Image.Resampling.BILINEAR
+        )
+        grid_ink = np.asarray(resized, dtype=np.float32) / 255.0
+        palette_str = CLEAN_FILL_PALETTE if crisp_palette else FULL_DENSITY_PALETTE
+        palette, bank = _build_glyph_bank(palette_str, cell_h=cell_h, cell_w=cell_w)
+        cell_feats = np.zeros((rows * cols, 10), dtype=np.float32)
+        idx = 0
+        for r in range(rows):
+            y0, y1 = r * cell_h, (r + 1) * cell_h
+            for c in range(cols):
+                x0, x1 = c * cell_w, (c + 1) * cell_w
+                cell_feats[idx] = _cell_feature_vector(grid_ink[y0:y1, x0:x1])
+                idx += 1
+        c_edge_max = max(float(cell_feats[:, 6:].max()), 1e-5)
+        cell_feats[:, 6:] = (cell_feats[:, 6:] / c_edge_max) * 0.65
+        dists = (
+            (cell_feats ** 2).sum(axis=1, keepdims=True)
+            + (bank ** 2).sum(axis=1)[None, :]
+            - 2.0 * (cell_feats @ bank.T)
+        )
+        best_ids = dists.argmin(axis=1).reshape(rows, cols)
+        mean_ink = cell_feats[:, :6].mean(axis=1).reshape(rows, cols)
+        best_ids = np.where(mean_ink < 0.05, 0, best_ids)
+        raw_lines = ["".join(palette[i] for i in row).rstrip() for row in best_ids]
 
-    # Sample vivid non-white-averaged RGB for every cell
+    # Sample RGB on the EXACT same (rows, cols) grid before trimming empty top/bottom rows
     cell_rgb = _sample_vivid_cell_rgb(rgb_cropped, rows=rows, cols=cols)
+
+    # Trim empty top/bottom rows synchronously on BOTH lines and cell_rgb
+    r_start = 0
+    while r_start < rows and not raw_lines[r_start].strip():
+        r_start += 1
+    r_end = rows
+    while r_end > r_start and not raw_lines[r_end - 1].strip():
+        r_end -= 1
+
+    if r_start >= r_end:
+        return "", []
 
     ansi_lines = []
     color_grid = []
-    for r, ln in enumerate(plain_lines):
+    for r in range(r_start, r_end):
+        ln = raw_lines[r]
         row_ansi = []
         row_cells = []
         for c, ch in enumerate(ln):
