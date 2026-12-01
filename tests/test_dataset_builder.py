@@ -156,6 +156,22 @@ class TestDatasetBuilder(unittest.TestCase):
         self.assertEqual(data["nbformat"], 4)
         self.assertGreaterEqual(len(data["cells"]), 8)
 
+    def test_colab_10k_notebook_valid(self):
+        nb_path = (
+            Path(__file__).resolve().parent.parent
+            / "notebooks"
+            / "SVE_ASCII_Qwen3_5_2B_10K_A100_Colab.ipynb"
+        )
+        self.assertTrue(nb_path.exists())
+        data = json.loads(nb_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        self.assertEqual(data["metadata"]["colab"]["gpuType"], "A100")
+        full_src = "\n".join("".join(c.get("source", [])) for c in data["cells"])
+        self.assertIn("p-hoep/ascii-art-sve-10k", full_src)
+        self.assertIn("Qwen/Qwen3.5-2B", full_src)
+        self.assertIn("drive.mount", full_src)
+        self.assertIn("AUTO_RESUME = True", full_src)
+
 
 if __name__ == "__main__":
     unittest.main()
