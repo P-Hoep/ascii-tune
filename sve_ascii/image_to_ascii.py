@@ -85,15 +85,38 @@ def _build_glyph_bank(palette: str, cell_h: int = 16, cell_w: int = 8) -> Tuple[
     return palette, bank
 
 
-def _foreground_signal(rgb: np.ndarray) -> np.ndarray:
-    """Compute foreground strength in [0, 1] combining darkness AND color chroma.
+def _estimate_bg_rgb(rgb: np.ndarray) -> np.ndarray:
+    """Estimate background RGB from the outer border pixels of an [H, W, 3] float image."""
+    if rgb.ndim != 3 or rgb.shape[0] < 8 or rgb.shape[1] < 8:
+        return np.array([1.0, 1.0, 1.0], dtype=np.float32)
+    b = max(2, min(rgb.shape[0], rgb.shape[1]) // 20)
+    border = np.concatenate(
+        [
+            rgb[:b, :, :].reshape(-1, 3),
+            rgb[-b:, :, :].reshape(-1, 3),
+            rgb[:, :b, :].reshape(-1, 3),
+            rgb[:, -b:, :].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    med = np.median(border, axis=0).astype(np.float32)
+    # Only treat border as background if it is relatively light (luma > 0.65)
+    if float(med.mean()) > 0.65:
+        return med
+    return np.array([1.0, 1.0, 1.0], dtype=np.float32)
 
-    Ensures light-colored subjects (yellow sun, sky-blue window, cream wall) are never dropped.
+
+def _foreground_signal(rgb: np.ndarray, bg_rgb: np.ndarray | None = None) -> np.ndarray:
+    """Compute foreground strength in [0, 1] relative to the estimated background color.
+
+    Eliminates pale sky / off-white background clutter while preserving yellow/blue/cream subjects.
     """
-    darkness = 1.0 - rgb.mean(axis=-1)
-    chroma = rgb.max(axis=-1) - rgb.min(axis=-1)
-    min_channel_ink = 1.0 - rgb.min(axis=-1)
-    return np.clip(np.maximum(darkness, np.maximum(chroma * 1.15, min_channel_ink * 0.85)), 0.0, 1.0)
+    if bg_rgb is None:
+        bg_rgb = _estimate_bg_rgb(rgb) if rgb.ndim == 3 else np.array([1.0, 1.0, 1.0], dtype=np.float32)
+    # Euclidean distance from background color + darkness
+    diff = np.linalg.norm(rgb - bg_rgb, axis=-1) / 1.7320508
+    darkness = np.clip(1.0 - rgb.mean(axis=-1), 0.0, 1.0)
+    return np.clip(np.maximum(diff * 1.45, darkness * 0.90), 0.0, 1.0)
 
 
 def _crop_to_foreground(
@@ -256,11 +279,12 @@ def _sample_vivid_cell_rgb(
     rgb_cropped: np.ndarray,
     rows: int,
     cols: int,
-    sat_boost: float = 1.30,
-    min_luma_for_dark_term: int = 85,
+    sat_boost: float = 1.35,
+    min_luma_for_dark_term: int = 115,
 ) -> np.ndarray:
-    """Sample crisp, non-washed-out RGB per (row, col) cell by excluding white background pixels."""
+    """Sample crisp, non-washed-out RGB per (row, col) cell by excluding background pixels."""
     h, w, _ = rgb_cropped.shape
+    bg_rgb = _estimate_bg_rgb(rgb_cropped)
     out_rgb = np.full((rows, cols, 3), 210, dtype=np.uint8)
 
     for r in range(rows):
@@ -270,11 +294,11 @@ def _sample_vivid_cell_rgb(
             x0 = int(c * w / cols)
             x1 = max(x0 + 1, int((c + 1) * w / cols))
             patch = rgb_cropped[y0:y1, x0:x1].reshape(-1, 3)  # [M, 3] in [0, 1]
-            fg_p = _foreground_signal(patch)
+            fg_p = _foreground_signal(patch, bg_rgb=bg_rgb)
             max_fg = float(fg_p.max())
             if max_fg < 0.08:
                 continue
-            # Only average true foreground pixels (>= 55% of cell max) so white background never bleeds in!
+            # Only average true foreground pixels (>= 55% of cell max) so background never bleeds in!
             sel = fg_p >= (max_fg * 0.55)
             col = patch[sel].mean(axis=0)  # [3] in [0, 1]
 

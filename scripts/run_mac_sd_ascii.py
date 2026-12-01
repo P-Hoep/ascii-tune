@@ -35,8 +35,8 @@ STYLE_TEMPLATES: Dict[str, str] = {
         "centered, isolated on solid pure white background, minimalist cartoon icon, no drop shadow, no background"
     ),
     "icon": (
-        "simple vibrant flat-color vector illustration of {prompt}, bold clean outlines, "
-        "bright solid colors, isolated on pure white background, minimalist icon style, centered"
+        "minimalist flat-color vector clip art icon of {prompt}, bold clean outlines, "
+        "vibrant solid colors, isolated on solid pure white background, no sky, no background, centered"
     ),
     "pixel": (
         "retro 16-bit pixel art sprite of {prompt}, bold dark outline, bright vivid solid colors, "
@@ -95,7 +95,7 @@ def generate_sd_ascii(
 ):
     import torch
 
-    chosen_style = style or ("sticker" if color else "lineart")
+    chosen_style = style or ("icon" if color else "lineart")
     tmpl = STYLE_TEMPLATES.get(chosen_style, STYLE_TEMPLATES["sticker"])
     full_prompt = tmpl.format(prompt=prompt)
     gen = None
@@ -145,7 +145,7 @@ def main() -> None:
 
     crisp = not args.full_palette
     mode = args.mode or ("hybrid" if args.color else "contour")
-    style = args.style or ("sticker" if args.color else "lineart")
+    style = args.style or ("icon" if args.color else "lineart")
 
     if args.image:
         img = Image.open(args.image)
