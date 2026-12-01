@@ -124,7 +124,7 @@ def main() -> None:
     p.add_argument("--width", type=int, default=56, help="Target ASCII width in columns")
     p.add_argument("--steps", type=int, default=3, help="SD-Turbo steps (1-4; 2-3 is the sweet spot)")
     p.add_argument("--seed", type=int, default=None, help="Optional RNG seed")
-    p.add_argument("--mode", default="contour", choices=["contour", "fill"], help="'contour' (hollow) or 'fill' (solid)")
+    p.add_argument("--mode", default=None, choices=["contour", "hybrid", "fill"], help="'contour' (hollow B&W default), 'hybrid' (color default: crisp outlines + smooth shade), or 'fill'")
     p.add_argument("--color", action="store_true", help="Preserve 24-bit Truecolor RGB in terminal & PNG")
     p.add_argument("--full-palette", action="store_true", help="Use full density palette in fill mode")
     p.add_argument("--cpu", action="store_true", help="Force CPU mode")
@@ -134,17 +134,18 @@ def main() -> None:
     args = p.parse_args()
 
     crisp = not args.full_palette
+    mode = args.mode or ("hybrid" if args.color else "contour")
 
     if args.image:
         img = Image.open(args.image)
         t0 = time.perf_counter()
         color_grid = None
         if args.color:
-            art, color_grid = image_to_color_ascii(img, width=args.width, crisp_palette=crisp, mode=args.mode)
+            art, color_grid = image_to_color_ascii(img, width=args.width, crisp_palette=crisp, mode=mode)
         else:
-            art = image_to_ascii(img, width=args.width, crisp_palette=crisp, mode=args.mode)
+            art = image_to_ascii(img, width=args.width, crisp_palette=crisp, mode=mode)
         ms = (time.perf_counter() - t0) * 1000.0
-        print(f"[{ms:.1f} ms | mode={args.mode} | color={args.color}] {args.image}\n")
+        print(f"[{ms:.1f} ms | mode={mode} | color={args.color}] {args.image}\n")
         print(art)
         if args.save_ansi:
             Path(args.save_ansi).write_text(art + "\n", encoding="utf-8")
@@ -164,9 +165,9 @@ def main() -> None:
     if args.prompt:
         art, color_grid, sketch, sd_ms, ascii_ms = generate_sd_ascii(
             pipe, device, args.prompt, width=args.width, steps=args.steps,
-            seed=args.seed, mode=args.mode, color=args.color, crisp_palette=crisp,
+            seed=args.seed, mode=mode, color=args.color, crisp_palette=crisp,
         )
-        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({args.mode}, color={args.color}): {ascii_ms:.1f} ms] {args.prompt}\n")
+        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({mode}, color={args.color}): {ascii_ms:.1f} ms] {args.prompt}\n")
         print(art)
         if args.save_sketch:
             sketch.save(args.save_sketch)
@@ -184,9 +185,9 @@ def main() -> None:
             print(f"[OK] Saved ASCII PNG to {args.save_png}")
         return
 
-    width, steps, seed, mode, color = args.width, args.steps, args.seed, args.mode, args.color
+    width, steps, seed, color = args.width, args.steps, args.seed, args.color
     print("\nInteractive SD-Turbo -> ASCII Playground")
-    print("Commands: /color on|off  /mode contour|fill  /width <int>  /steps <1-4>  /seed <int|none>  quit")
+    print("Commands: /color on|off  /mode contour|hybrid|fill  /width <int>  /steps <1-4>  /seed <int|none>  quit")
     while True:
         try:
             raw = input(f"\n[color={'on' if color else 'off'} mode={mode} w={width} steps={steps}] Prompt> ").strip()
@@ -200,7 +201,7 @@ def main() -> None:
             try:
                 if cmd == "/color" and parts[1].lower() in {"on", "off"}:
                     color = parts[1].lower() == "on"
-                elif cmd == "/mode" and parts[1].lower() in {"contour", "fill"}:
+                elif cmd == "/mode" and parts[1].lower() in {"contour", "hybrid", "fill"}:
                     mode = parts[1].lower()
                 elif cmd == "/width":
                     width = max(20, int(parts[1]))
@@ -209,7 +210,7 @@ def main() -> None:
                 elif cmd == "/seed":
                     seed = None if parts[1].lower() == "none" else int(parts[1])
                 else:
-                    print("Unknown command. Use /color on|off, /mode contour|fill, /width, /steps, /seed")
+                    print("Unknown command. Use /color on|off, /mode contour|hybrid|fill, /width, /steps, /seed")
             except Exception:
                 print("Invalid value.")
             continue
