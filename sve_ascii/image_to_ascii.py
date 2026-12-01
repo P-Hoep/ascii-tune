@@ -266,3 +266,103 @@ def image_to_ascii(
     while lines and not lines[-1].strip():
         lines.pop()
     return "\n".join(lines)
+
+
+def _crop_rgb_to_subject(
+    rgb: np.ndarray,
+    bg_threshold: float = 0.90,
+    pad_frac: float = 0.05,
+) -> np.ndarray:
+    """Auto-crop pure white background margins from an RGB float image in [0, 1]."""
+    # Any pixel noticeably darker or more colorful than pure white counts as subject
+    non_white = (rgb.min(axis=-1) < bg_threshold) | ((rgb.max(axis=-1) - rgb.min(axis=-1)) > 0.08)
+    if not non_white.any():
+        return rgb
+    ys, xs = np.where(non_white)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    h, w = rgb.shape[:2]
+    py = max(4, int((y1 - y0) * pad_frac))
+    px = max(4, int((x1 - x0) * pad_frac))
+    return rgb[max(0, y0 - py) : min(h, y1 + py), max(0, x0 - px) : min(w, x1 + px)]
+
+
+def image_to_color_ascii(
+    image: Image.Image,
+    width: int = 56,
+    max_height: int = 34,
+    mode: str = "contour",
+    crisp_palette: bool = True,
+) -> Tuple[str, list[list[Tuple[str, Tuple[int, int, int]]]]]:
+    """Convert an RGB image into 24-bit Truecolor ANSI ASCII art + structured (char, rgb) grid.
+
+    Returns:
+        (ansi_text, color_grid) where `ansi_text` renders in full RGB in macOS Terminal/iTerm2/VS Code,
+        and `color_grid` can be passed to `render_color_ascii_to_image`.
+    """
+    rgb_img = image.convert("RGB")
+    rgb = np.asarray(rgb_img, dtype=np.float32) / 255.0
+    rgb_cropped = _crop_rgb_to_subject(rgb)
+
+    # Convert cropped RGB back to PIL so char layout aligns 1:1 with color cells
+    cropped_pil = Image.fromarray((rgb_cropped * 255.0).astype(np.uint8), mode="RGB")
+    plain = image_to_ascii(
+        cropped_pil,
+        width=width,
+        max_height=max_height,
+        crisp_palette=crisp_palette,
+        mode=mode,
+    )
+    plain_lines = plain.split("\n")
+    rows = len(plain_lines)
+    cols = max((len(ln) for ln in plain_lines), default=1)
+    if rows == 0 or cols == 0:
+        return "", []
+
+    # Sample exact RGB color for every (row, col) cell
+    small_rgb = np.asarray(
+        cropped_pil.resize((cols, rows), Image.Resampling.BILINEAR),
+        dtype=np.uint8,
+    )  # [rows, cols, 3]
+
+    ansi_lines = []
+    color_grid = []
+    for r, ln in enumerate(plain_lines):
+        row_ansi = []
+        row_cells = []
+        for c, ch in enumerate(ln):
+            if ch == " ":
+                row_ansi.append(" ")
+                row_cells.append((" ", (255, 255, 255)))
+            else:
+                R, G, B = int(small_rgb[r, c, 0]), int(small_rgb[r, c, 1]), int(small_rgb[r, c, 2])
+                row_ansi.append(f"\033[38;2;{R};{G};{B}m{ch}\033[0m")
+                row_cells.append((ch, (R, G, B)))
+        ansi_lines.append("".join(row_ansi))
+        color_grid.append(row_cells)
+
+    return "\n".join(ansi_lines), color_grid
+
+
+def render_color_ascii_to_image(
+    color_grid: list[list[Tuple[str, Tuple[int, int, int]]]],
+    font_size: int = 16,
+    padding: int = 14,
+    bg_color: Tuple[int, int, int] = (24, 24, 28),
+) -> Image.Image:
+    """Render a structured (char, rgb) grid onto a clean PNG image."""
+    font = _load_mono_font(size=font_size)
+    rows = max(1, len(color_grid))
+    cols = max((len(r) for r in color_grid), default=1)
+    char_w = max(8, int(font_size * 0.62))
+    char_h = max(12, int(font_size * 1.25))
+
+    img = Image.new("RGB", (cols * char_w + padding * 2, rows * char_h + padding * 2), color=bg_color)
+    draw = ImageDraw.Draw(img)
+    for r, row in enumerate(color_grid):
+        y = padding + r * char_h
+        for c, (ch, rgb) in enumerate(row):
+            if ch != " ":
+                draw.text((padding + c * char_w, y), ch, fill=rgb, font=font)
+    return img
+

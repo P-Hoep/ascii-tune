@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Instant Text -> SD-Turbo Hollow Line Art -> Orientation-Aware 2D ASCII on Mac!
-
-Uses an ASCII-friendly monoline hollow-outline prompt for `stabilityai/sd-turbo`
-and converts it to clean `/ \\ | - _ ' .` ASCII art in <20ms!
+"""Instant Text -> SD-Turbo -> Orientation-Aware 2D ASCII (B&W or 24-bit Truecolor!) on Mac.
 
 Examples:
     # Interactive playground:
     python scripts/run_mac_sd_ascii.py
 
-    # Single prompt (default crisp hollow `contour` mode):
+    # Full 24-bit Truecolor ANSI ASCII + colored PNG export:
+    python scripts/run_mac_sd_ascii.py --prompt "red lobster" --color --mode fill --save-png lobster_color.png --save-ansi lobster.ans
+
+    # Crisp hollow B&W line art:
     python scripts/run_mac_sd_ascii.py --prompt "a sitting cat facing left" --width 56 --seed 42
 
-    # Switch to bold filled silhouette mode (`--mode fill`):
-    python scripts/run_mac_sd_ascii.py --prompt "lobster" --mode fill
-
-    # Convert any existing local image:
-    python scripts/run_mac_sd_ascii.py --image cat_sketch.png --mode contour
+    # Convert any existing local image in full color:
+    python scripts/run_mac_sd_ascii.py --image photo.png --color --mode fill
 """
 
 from __future__ import annotations
@@ -32,13 +29,21 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from sve_ascii.image_to_ascii import image_to_ascii
+from sve_ascii.image_to_ascii import (
+    image_to_ascii,
+    image_to_color_ascii,
+    render_color_ascii_to_image,
+)
 
-# Prompt engineered specifically for clean, hollow, ASCII-friendly monoline drawings
 LINE_ART_TEMPLATE = (
     "simple hollow black outline drawing of {prompt}, thin single black line contour only, "
     "completely white empty interior, pure white background, minimalist vector icon, "
     "clean geometric curves, no solid black fill, no shading, no hatching, no texture, centered"
+)
+
+COLOR_ART_TEMPLATE = (
+    "simple vibrant flat-color vector illustration of {prompt}, bold clean outlines, "
+    "bright solid colors, isolated on pure white background, minimalist icon style, centered"
 )
 
 
@@ -77,11 +82,13 @@ def generate_sd_ascii(
     steps: int = 3,
     seed: Optional[int] = None,
     mode: str = "contour",
+    color: bool = False,
     crisp_palette: bool = True,
-) -> tuple[str, Image.Image, float, float]:
+):
     import torch
 
-    full_prompt = LINE_ART_TEMPLATE.format(prompt=prompt)
+    tmpl = COLOR_ART_TEMPLATE if color else LINE_ART_TEMPLATE
+    full_prompt = tmpl.format(prompt=prompt)
     gen = None
     if seed is not None:
         gen = torch.Generator(device="cpu").manual_seed(seed)
@@ -98,24 +105,32 @@ def generate_sd_ascii(
     sd_ms = (time.perf_counter() - t0) * 1000.0
 
     t1 = time.perf_counter()
-    art = image_to_ascii(sketch, width=width, crisp_palette=crisp_palette, mode=mode)
+    color_grid = None
+    if color:
+        art, color_grid = image_to_color_ascii(
+            sketch, width=width, crisp_palette=crisp_palette, mode=mode
+        )
+    else:
+        art = image_to_ascii(sketch, width=width, crisp_palette=crisp_palette, mode=mode)
     ascii_ms = (time.perf_counter() - t1) * 1000.0
-    return art, sketch, sd_ms, ascii_ms
+    return art, color_grid, sketch, sd_ms, ascii_ms
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="SD-Turbo -> ASCII-Friendly Hollow Line-Art on Mac")
+    p = argparse.ArgumentParser(description="SD-Turbo -> 2D ASCII (B&W or 24-bit Color) on Mac")
     p.add_argument("--model-id", default="stabilityai/sd-turbo")
     p.add_argument("--prompt", default=None, help="Prompt to draw (omit for interactive REPL)")
     p.add_argument("--image", default=None, help="Convert an existing local image directly (no SD load)")
     p.add_argument("--width", type=int, default=56, help="Target ASCII width in columns")
     p.add_argument("--steps", type=int, default=3, help="SD-Turbo steps (1-4; 2-3 is the sweet spot)")
     p.add_argument("--seed", type=int, default=None, help="Optional RNG seed")
-    p.add_argument("--mode", default="contour", choices=["contour", "fill"], help="'contour' (hollow line art) or 'fill' (silhouette)")
+    p.add_argument("--mode", default="contour", choices=["contour", "fill"], help="'contour' (hollow) or 'fill' (solid)")
+    p.add_argument("--color", action="store_true", help="Preserve 24-bit Truecolor RGB in terminal & PNG")
     p.add_argument("--full-palette", action="store_true", help="Use full density palette in fill mode")
     p.add_argument("--cpu", action="store_true", help="Force CPU mode")
-    p.add_argument("--save-sketch", default=None, help="Optional path to save raw SD-Turbo B&W sketch PNG")
+    p.add_argument("--save-sketch", default=None, help="Optional path to save raw SD-Turbo PNG")
     p.add_argument("--save-png", default=None, help="Optional path to save rendered ASCII PNG")
+    p.add_argument("--save-ansi", default=None, help="Optional path to save ASCII/ANSI text file")
     args = p.parse_args()
 
     crisp = not args.full_palette
@@ -123,42 +138,58 @@ def main() -> None:
     if args.image:
         img = Image.open(args.image)
         t0 = time.perf_counter()
-        art = image_to_ascii(img, width=args.width, crisp_palette=crisp, mode=args.mode)
+        color_grid = None
+        if args.color:
+            art, color_grid = image_to_color_ascii(img, width=args.width, crisp_palette=crisp, mode=args.mode)
+        else:
+            art = image_to_ascii(img, width=args.width, crisp_palette=crisp, mode=args.mode)
         ms = (time.perf_counter() - t0) * 1000.0
-        print(f"[{ms:.1f} ms | mode={args.mode}] {args.image}\n")
+        print(f"[{ms:.1f} ms | mode={args.mode} | color={args.color}] {args.image}\n")
         print(art)
+        if args.save_ansi:
+            Path(args.save_ansi).write_text(art + "\n", encoding="utf-8")
+            print(f"\n[OK] Saved ANSI text to {args.save_ansi}")
         if args.save_png:
-            from sve_ascii.render import render_ascii_to_image
+            if args.color and color_grid is not None:
+                render_color_ascii_to_image(color_grid, font_size=15, padding=12).save(args.save_png)
+            else:
+                from sve_ascii.render import render_ascii_to_image
 
-            render_ascii_to_image(art or "(empty)", font_size=15, padding=12).save(args.save_png)
-            print(f"\n[OK] Saved ASCII PNG to {args.save_png}")
+                render_ascii_to_image(art or "(empty)", font_size=15, padding=12).save(args.save_png)
+            print(f"[OK] Saved ASCII PNG to {args.save_png}")
         return
 
     pipe, device = load_sd_turbo(args.model_id, force_cpu=args.cpu)
 
     if args.prompt:
-        art, sketch, sd_ms, ascii_ms = generate_sd_ascii(
+        art, color_grid, sketch, sd_ms, ascii_ms = generate_sd_ascii(
             pipe, device, args.prompt, width=args.width, steps=args.steps,
-            seed=args.seed, mode=args.mode, crisp_palette=crisp,
+            seed=args.seed, mode=args.mode, color=args.color, crisp_palette=crisp,
         )
-        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({args.mode}): {ascii_ms:.1f} ms] {args.prompt}\n")
+        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({args.mode}, color={args.color}): {ascii_ms:.1f} ms] {args.prompt}\n")
         print(art)
         if args.save_sketch:
             sketch.save(args.save_sketch)
             print(f"\n[OK] Saved sketch to {args.save_sketch}")
+        if args.save_ansi:
+            Path(args.save_ansi).write_text(art + "\n", encoding="utf-8")
+            print(f"[OK] Saved ANSI text to {args.save_ansi}")
         if args.save_png:
-            from sve_ascii.render import render_ascii_to_image
+            if args.color and color_grid is not None:
+                render_color_ascii_to_image(color_grid, font_size=15, padding=12).save(args.save_png)
+            else:
+                from sve_ascii.render import render_ascii_to_image
 
-            render_ascii_to_image(art or "(empty)", font_size=15, padding=12).save(args.save_png)
+                render_ascii_to_image(art or "(empty)", font_size=15, padding=12).save(args.save_png)
             print(f"[OK] Saved ASCII PNG to {args.save_png}")
         return
 
-    width, steps, seed, mode = args.width, args.steps, args.seed, args.mode
+    width, steps, seed, mode, color = args.width, args.steps, args.seed, args.mode, args.color
     print("\nInteractive SD-Turbo -> ASCII Playground")
-    print("Commands: /mode contour|fill  /width <int>  /steps <1-4>  /seed <int|none>  quit")
+    print("Commands: /color on|off  /mode contour|fill  /width <int>  /steps <1-4>  /seed <int|none>  quit")
     while True:
         try:
-            raw = input(f"\n[mode={mode} w={width} steps={steps} seed={seed}] Prompt> ").strip()
+            raw = input(f"\n[color={'on' if color else 'off'} mode={mode} w={width} steps={steps}] Prompt> ").strip()
         except (EOFError, KeyboardInterrupt):
             break
         if not raw or raw.lower() in {"quit", "exit", "q"}:
@@ -167,7 +198,9 @@ def main() -> None:
             parts = raw.split()
             cmd = parts[0].lower()
             try:
-                if cmd == "/mode" and parts[1].lower() in {"contour", "fill"}:
+                if cmd == "/color" and parts[1].lower() in {"on", "off"}:
+                    color = parts[1].lower() == "on"
+                elif cmd == "/mode" and parts[1].lower() in {"contour", "fill"}:
                     mode = parts[1].lower()
                 elif cmd == "/width":
                     width = max(20, int(parts[1]))
@@ -176,15 +209,15 @@ def main() -> None:
                 elif cmd == "/seed":
                     seed = None if parts[1].lower() == "none" else int(parts[1])
                 else:
-                    print("Unknown command. Use /mode contour|fill, /width, /steps, /seed")
+                    print("Unknown command. Use /color on|off, /mode contour|fill, /width, /steps, /seed")
             except Exception:
                 print("Invalid value.")
             continue
 
-        art, _, sd_ms, ascii_ms = generate_sd_ascii(
-            pipe, device, raw, width=width, steps=steps, seed=seed, mode=mode, crisp_palette=crisp
+        art, _, _, sd_ms, ascii_ms = generate_sd_ascii(
+            pipe, device, raw, width=width, steps=steps, seed=seed, mode=mode, color=color, crisp_palette=crisp
         )
-        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({mode}): {ascii_ms:.1f} ms]\n")
+        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({mode}, color={color}): {ascii_ms:.1f} ms]\n")
         print(art)
 
 
