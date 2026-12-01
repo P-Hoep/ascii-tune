@@ -86,7 +86,7 @@ def generate_sd_ascii(
     device: str,
     prompt: str,
     width: int = 56,
-    steps: int = 3,
+    steps: int = 2,
     seed: Optional[int] = None,
     mode: str = "hybrid",
     color: bool = False,
@@ -131,7 +131,7 @@ def main() -> None:
     p.add_argument("--prompt", default=None, help="Prompt to draw (omit for interactive REPL)")
     p.add_argument("--image", default=None, help="Convert an existing local image directly (no SD load)")
     p.add_argument("--width", type=int, default=56, help="Target ASCII width in columns")
-    p.add_argument("--steps", type=int, default=3, help="SD-Turbo steps (1-4; 2-3 is the sweet spot)")
+    p.add_argument("--steps", type=int, default=2, help="SD-Turbo steps (1-4; 2 is the sweet spot)")
     p.add_argument("--seed", type=int, default=None, help="Optional RNG seed")
     p.add_argument("--mode", default=None, choices=["contour", "hybrid", "fill"], help="'contour' (hollow B&W default), 'hybrid' (color default), or 'fill'")
     p.add_argument("--style", default=None, choices=list(STYLE_TEMPLATES.keys()), help="SD-Turbo prompt style (default: 'sticker' for color, 'lineart' for B&W)")
