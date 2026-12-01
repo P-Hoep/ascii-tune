@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """Instant Text -> SD-Turbo -> Orientation-Aware 2D ASCII (B&W or 24-bit Truecolor!) on Mac.
 
-Examples:
-    # Interactive playground:
-    python scripts/run_mac_sd_ascii.py
-
-    # Full 24-bit Truecolor ANSI ASCII + colored PNG export:
-    python scripts/run_mac_sd_ascii.py --prompt "red lobster" --color --mode fill --save-png lobster_color.png --save-ansi lobster.ans
-
-    # Crisp hollow B&W line art:
-    python scripts/run_mac_sd_ascii.py --prompt "a sitting cat facing left" --width 56 --seed 42
-
-    # Convert any existing local image in full color:
-    python scripts/run_mac_sd_ascii.py --image photo.png --color --mode fill
+Supports 5 ASCII-optimized SD-Turbo prompt styles (`--style` or `/style` in REPL):
+- `sticker` (recommended for color!): die-cut vinyl sticker — pure white background, bold outlines, vivid flat colors
+- `icon`: minimalist flat-color vector icon
+- `pixel`: retro 16-bit pixel art sprite (naturally aligns to ASCII grid!)
+- `comic`: bold ink comic spot illustration with cel shading
+- `lineart`: hollow minimalist black ink monoline drawing (default for B&W)
 """
 
 from __future__ import annotations
@@ -21,7 +15,7 @@ import argparse
 import sys
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 from PIL import Image
 
@@ -35,16 +29,29 @@ from sve_ascii.image_to_ascii import (
     render_color_ascii_to_image,
 )
 
-LINE_ART_TEMPLATE = (
-    "simple hollow black outline drawing of {prompt}, thin single black line contour only, "
-    "completely white empty interior, pure white background, minimalist vector icon, "
-    "clean geometric curves, no solid black fill, no shading, no hatching, no texture, centered"
-)
-
-COLOR_ART_TEMPLATE = (
-    "simple vibrant flat-color vector illustration of {prompt}, bold clean outlines, "
-    "bright solid colors, isolated on pure white background, minimalist icon style, centered"
-)
+STYLE_TEMPLATES: Dict[str, str] = {
+    "sticker": (
+        "die-cut vinyl sticker of {prompt}, bold thick black outlines, bright flat cel-shaded colors, "
+        "centered, isolated on solid pure white background, minimalist cartoon icon, no drop shadow, no background"
+    ),
+    "icon": (
+        "simple vibrant flat-color vector illustration of {prompt}, bold clean outlines, "
+        "bright solid colors, isolated on pure white background, minimalist icon style, centered"
+    ),
+    "pixel": (
+        "retro 16-bit pixel art sprite of {prompt}, bold dark outline, bright vivid solid colors, "
+        "centered, isolated on pure white background, crisp clean edges, no background"
+    ),
+    "comic": (
+        "bold comic book spot illustration of {prompt}, thick black ink outlines, vivid flat cel shading, "
+        "isolated on pure white background, simple iconic pose, centered, no background"
+    ),
+    "lineart": (
+        "simple hollow black outline drawing of {prompt}, thin single black line contour only, "
+        "completely white empty interior, pure white background, minimalist vector icon, "
+        "clean geometric curves, no solid black fill, no shading, no hatching, centered"
+    ),
+}
 
 
 def load_sd_turbo(model_id: str = "stabilityai/sd-turbo", force_cpu: bool = False):
@@ -81,13 +88,15 @@ def generate_sd_ascii(
     width: int = 56,
     steps: int = 3,
     seed: Optional[int] = None,
-    mode: str = "contour",
+    mode: str = "hybrid",
     color: bool = False,
+    style: Optional[str] = None,
     crisp_palette: bool = True,
 ):
     import torch
 
-    tmpl = COLOR_ART_TEMPLATE if color else LINE_ART_TEMPLATE
+    chosen_style = style or ("sticker" if color else "lineart")
+    tmpl = STYLE_TEMPLATES.get(chosen_style, STYLE_TEMPLATES["sticker"])
     full_prompt = tmpl.format(prompt=prompt)
     gen = None
     if seed is not None:
@@ -124,7 +133,8 @@ def main() -> None:
     p.add_argument("--width", type=int, default=56, help="Target ASCII width in columns")
     p.add_argument("--steps", type=int, default=3, help="SD-Turbo steps (1-4; 2-3 is the sweet spot)")
     p.add_argument("--seed", type=int, default=None, help="Optional RNG seed")
-    p.add_argument("--mode", default=None, choices=["contour", "hybrid", "fill"], help="'contour' (hollow B&W default), 'hybrid' (color default: crisp outlines + smooth shade), or 'fill'")
+    p.add_argument("--mode", default=None, choices=["contour", "hybrid", "fill"], help="'contour' (hollow B&W default), 'hybrid' (color default), or 'fill'")
+    p.add_argument("--style", default=None, choices=list(STYLE_TEMPLATES.keys()), help="SD-Turbo prompt style (default: 'sticker' for color, 'lineart' for B&W)")
     p.add_argument("--color", action="store_true", help="Preserve 24-bit Truecolor RGB in terminal & PNG")
     p.add_argument("--full-palette", action="store_true", help="Use full density palette in fill mode")
     p.add_argument("--cpu", action="store_true", help="Force CPU mode")
@@ -135,6 +145,7 @@ def main() -> None:
 
     crisp = not args.full_palette
     mode = args.mode or ("hybrid" if args.color else "contour")
+    style = args.style or ("sticker" if args.color else "lineart")
 
     if args.image:
         img = Image.open(args.image)
@@ -165,9 +176,9 @@ def main() -> None:
     if args.prompt:
         art, color_grid, sketch, sd_ms, ascii_ms = generate_sd_ascii(
             pipe, device, args.prompt, width=args.width, steps=args.steps,
-            seed=args.seed, mode=mode, color=args.color, crisp_palette=crisp,
+            seed=args.seed, mode=mode, color=args.color, style=style, crisp_palette=crisp,
         )
-        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({mode}, color={args.color}): {ascii_ms:.1f} ms] {args.prompt}\n")
+        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | style={style} mode={mode} color={args.color} | ASCII: {ascii_ms:.1f} ms] {args.prompt}\n")
         print(art)
         if args.save_sketch:
             sketch.save(args.save_sketch)
@@ -187,10 +198,10 @@ def main() -> None:
 
     width, steps, seed, color = args.width, args.steps, args.seed, args.color
     print("\nInteractive SD-Turbo -> ASCII Playground")
-    print("Commands: /color on|off  /mode contour|hybrid|fill  /width <int>  /steps <1-4>  /seed <int|none>  quit")
+    print("Commands: /style sticker|icon|pixel|comic|lineart  /color on|off  /mode contour|hybrid|fill  /width <int>  /steps <1-4>  /seed <int|none>  quit")
     while True:
         try:
-            raw = input(f"\n[color={'on' if color else 'off'} mode={mode} w={width} steps={steps}] Prompt> ").strip()
+            raw = input(f"\n[style={style} color={'on' if color else 'off'} mode={mode} w={width} steps={steps}] Prompt> ").strip()
         except (EOFError, KeyboardInterrupt):
             break
         if not raw or raw.lower() in {"quit", "exit", "q"}:
@@ -199,7 +210,9 @@ def main() -> None:
             parts = raw.split()
             cmd = parts[0].lower()
             try:
-                if cmd == "/color" and parts[1].lower() in {"on", "off"}:
+                if cmd == "/style" and parts[1].lower() in STYLE_TEMPLATES:
+                    style = parts[1].lower()
+                elif cmd == "/color" and parts[1].lower() in {"on", "off"}:
                     color = parts[1].lower() == "on"
                 elif cmd == "/mode" and parts[1].lower() in {"contour", "hybrid", "fill"}:
                     mode = parts[1].lower()
@@ -210,15 +223,15 @@ def main() -> None:
                 elif cmd == "/seed":
                     seed = None if parts[1].lower() == "none" else int(parts[1])
                 else:
-                    print("Unknown command. Use /color on|off, /mode contour|hybrid|fill, /width, /steps, /seed")
+                    print("Unknown command. Use /style, /color, /mode, /width, /steps, /seed")
             except Exception:
                 print("Invalid value.")
             continue
 
         art, _, _, sd_ms, ascii_ms = generate_sd_ascii(
-            pipe, device, raw, width=width, steps=steps, seed=seed, mode=mode, color=color, crisp_palette=crisp
+            pipe, device, raw, width=width, steps=steps, seed=seed, mode=mode, color=color, style=style, crisp_palette=crisp
         )
-        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | ASCII ({mode}, color={color}): {ascii_ms:.1f} ms]\n")
+        print(f"\n[SD-Turbo: {sd_ms:.0f} ms | style={style} mode={mode} | ASCII: {ascii_ms:.1f} ms]\n")
         print(art)
 
 
