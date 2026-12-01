@@ -55,6 +55,8 @@ class TrainConfig:
     lora_alpha: int = 64
     lora_dropout: float = 0.05
     gradient_checkpointing: bool = True
+    report_to: str = "none"
+    run_name: Optional[str] = None
     seed: int = 42
 
 
@@ -301,7 +303,8 @@ def train_sve_ascii(
         bf16=use_bf16,
         fp16=use_fp16,
         optim=cfg.optim,
-        report_to="none",
+        report_to=cfg.report_to,
+        run_name=cfg.run_name,
         seed=cfg.seed,
         dataloader_pin_memory=torch.cuda.is_available(),
     )
